@@ -1,78 +1,46 @@
-# TracePilot Real Proof Gate
+# Verify a TracePilot run
 
-This is the **continue / do-not-waste-time gate** before a full TracePilot build.
+To see the failure and the fix without setting up any services, start with the [recorded comparison](../public_proof/before_after_report.md). It covers one shopping task and predates the current multiagent implementation.
 
-Goal: prove the real Arize track stack works:
+Run the commands below from the repository root after [installing the dependencies](../README.md#run-a-new-experiment).
 
-1. Google ADK/Gemini can run one agent turn.
-2. OpenInference/Phoenix instrumentation emits spans.
-3. Phoenix Cloud receives those spans in the expected project.
-4. Phoenix MCP can inspect the traces/evals.
+## Check the agent structure locally
 
-## Safe credential rule
-
-Do **not** paste API keys in chat or save them in memory. Put them in this repo's local `.env` file or shell environment. `.env` is gitignored by the starter repo.
-
-Required path A — simplest local Gemini API:
-
-```bash
-GOOGLE_API_KEY=...
-PHOENIX_API_KEY=...
-PHOENIX_COLLECTOR_ENDPOINT=https://app.phoenix.arize.com/s/<your-space>
-PHOENIX_PROJECT_NAME=tracepilot-proof
-```
-
-Required path B — Vertex:
-
-```bash
-GOOGLE_GENAI_USE_VERTEXAI=1
-GOOGLE_CLOUD_PROJECT=...
-GOOGLE_CLOUD_LOCATION=us-central1
-PHOENIX_API_KEY=...
-PHOENIX_COLLECTOR_ENDPOINT=https://app.phoenix.arize.com/s/<your-space>
-PHOENIX_PROJECT_NAME=tracepilot-proof
-```
-
-## Commands
-
-```bash
+```sh
 PHOENIX_API_KEY= .venv/bin/python proof_gate/check_multi_agent_structure.py
-cd projects/agent-money-loop-pilot/tracepilot_proof_slice/arize-gemini-hackathon
-. .venv/bin/activate
-python proof_gate/check_real_stack.py
-MESSAGE='Find a floral dress in size M, then explain which tool steps you used.' proof_gate/run_real_gemini_phoenix_gate.sh
-
-# Full internal TracePilot package: real proof gate + MCP trace diagnosis + safe report artifacts.
-make tracepilot-demo MESSAGE='Find a floral dress in size M, then explain which tool steps you used.'
-
-# Local report rebuild from latest proof artifact, no new external calls.
-make tracepilot-demo-local
 ```
 
-## Pass criteria
+Look for `MULTI_AGENT_READY`. This checks the source and the in-memory agent graph for two specialists: product selection and purchase verification. It does not call Gemini or test the quality of a recommendation.
 
-- `check_real_stack.py` prints `READY`.
-- `run_real_gemini_phoenix_gate.sh` completes without exception.
-- Phoenix Cloud shows fresh spans for `tracepilot-proof` or configured project.
-- Phoenix MCP can answer: "show/summarize the latest trace in my tracepilot-proof project."
-- TracePilot package writes `tracepilot_artifacts/<timestamp>/diagnosis.json`, `demo_report.md`, `refined_task.txt`, and `phoenix_mcp_summary.safe.json`.
+## Configure a live test
 
-## Local multi-agent structure check
+Use synthetic data and a dedicated Phoenix Cloud project. A live test sends the request to a model provider and exports traces to Phoenix. Charges may apply. The [MCP client](check_phoenix_mcp.py) starts `@arizeai/phoenix-mcp@latest` through npx. Review the package before running it.
 
-- `proof_gate/check_multi_agent_structure.py` verifies, without external calls, that `root_agent` wires at least two ADK `Agent(...)` sub-agents through `sub_agents`.
-- This is a code-shape compliance check only. It does not prove Gemini/Phoenix behavior after the multi-agent change.
+Use environment variables or a private `.env` file in the repository root. The [example file](../.env.example) lists the settings. Choose one model authentication method:
 
-## Latest verified completion-fix pass
+* **Gemini API:** set `GOOGLE_API_KEY` and leave the Vertex settings unset.
+* **Vertex AI:** configure Application Default Credentials, set `GOOGLE_GENAI_USE_VERTEXAI=1`, and provide `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`.
 
-- Proof gate artifact: `proof_gate/artifacts/20260513T120554Z/`
-- TracePilot artifact: `tracepilot_artifacts/20260513T120607Z/`
-- Command: `proof_gate/run_tracepilot_demo.sh`
-- Result: real Gemini/ADK/Phoenix/MCP proof gate passed; TracePilot diagnosis reached `100/100`.
-- Phoenix MCP summary: `initialize_ok: true`, `list_projects_ok: true`, `list_traces_ok: true`, `get_trace_ok: true`
-- Canonical trace ID: `52fa8eaf399d8cc4251a9e7f8441a903`
+For either method, supply `PHOENIX_API_KEY`, set `PHOENIX_COLLECTOR_ENDPOINT` to your space URL (`https://app.phoenix.arize.com/s/<space>`), and set `PHOENIX_PROJECT_NAME` explicitly. Without an explicit project name the instrumentation and the retrieval script use different defaults. Set `GEMINI_MODEL` if you need a different available model.
 
-Do not use the earlier proof gate artifact `proof_gate/artifacts/20260513T034604Z/` / trace `c8ebc1c21c368228cc927d7f9f4a625d` as the latest or canonical public proof.
+Keep credentials, raw traces and generated reports out of commits. The repository ignores `.env`, but not all generated output.
 
-## Critical go/no-go rule
+## Run the checks
 
-This gate is now green for a full internal TracePilot build/package if Ed chooses the hackathon lane. External publication/submission remains approval-gated.
+```sh
+.venv/bin/python proof_gate/check_real_stack.py
+```
+
+`READY` means the preflight found the required packages, settings and command line tools. It does not verify credentials or service access.
+
+For a fresh model turn, trace retrieval and report, run:
+
+```sh
+make tracepilot-demo MESSAGE='Find a floral dress in size M, then explain which tool steps you used.'
+```
+
+1. Check the timestamped folder in `proof_gate/artifacts/` for the model logs and Phoenix MCP results. The client lists recent traces and retrieves the first trace ID it finds. Verify the request and timestamp in Phoenix before attributing results to this run.
+2. Open `tracepilot_artifacts/latest/demo_report.md` and compare the product, size and explanation against the trace. A successful trace retrieval can still produce a failed answer.
+3. Read `diagnosis.json` for individual checks and `refined_task.txt` for the proposed follow-up. Running that follow-up is a separate decision.
+
+If you already have local proof artifacts, `make tracepilot-demo-local` rebuilds the report from the latest timestamped proof folder without another model call. The archived comparison alone does not supply those raw files.
